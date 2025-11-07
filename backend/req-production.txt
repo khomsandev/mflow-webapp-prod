@@ -1,0 +1,26 @@
+# FastAPI + ASGI server
+fastapi==0.110.0
+uvicorn[standard]==0.29.0
+
+# Database drivers
+psycopg2-binary==2.9.9     # PostgreSQL stable
+oracledb==2.2.1            # Oracle driver stable
+
+# Security & Auth
+bcrypt==4.1.2
+PyJWT==2.8.0
+
+# Config & Environment
+python-dotenv==1.0.1
+
+# Excel export
+XlsxWriter==3.1.9
+
+# HTTP requests
+requests==2.31.0
+
+# Utility
+python-multipart==0.0.9
+
+# Data validation
+pydantic==1.10.15

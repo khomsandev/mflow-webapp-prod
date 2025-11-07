@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+psycopg2
+oracledb
+bcrypt
+PyJWT
+python-dotenv
+XlsxWriter
+requests
+python-multipart
+pydantic
