@@ -101,7 +101,7 @@ export default function SumTransectionResultPage() {
         ...item,
         RECEIPT_LINK: {
           text: "Download",
-          hyperlink: `${FILE_SERVICE_URL}${item.receipt_file_id}?key=${API_KEY}`,
+          hyperlink: `${FILE_SERVICE_URL}${item.receipt_file_id}&accessKey=${API_KEY}`,
         },
       });
 

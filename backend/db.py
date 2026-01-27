@@ -107,27 +107,31 @@ def get_car_balance_by_customer_id(customer_id):
     cursor = conn.cursor()
 
     query = """
-        SELECT
-            ma.FULL_NAME AS COMPANY_NAME, 
-            TO_CHAR(mcvi.CREATE_DATE, 'DD/MM/YYYY') AS DATE_CREATE,
-            TO_CHAR(mcvi.CREATE_DATE, 'HH24:MI:SS') AS TIME_CREATE,
-            mcvi.PLATE1, 
-            mcvi.PLATE2, 
-            mcmvo.DESCRIPTION AS PROVINCE,
-            CASE 
-                WHEN mcvi.DELETE_FLAG = 1 OR mcvi.DRAFT_FLAG = 1 THEN 'INACTIVE'
-                WHEN mcvi.DELETE_FLAG = 0 THEN 'ACTIVE'
-            END AS STATUS
-        FROM CUSTOMER_SERVICE.MF_CUST_VEHICLE_INFO mcvi 
-        LEFT JOIN CUSTOMER_SERVICE.MF_CUST_MASTER_VEHICLE_OFFICE mcmvo ON mcvi.PROVINCE = mcmvo.CODE
-        LEFT JOIN AUTH_SERVICE.MF_AUTHENTICATION ma ON ma.ACCOUNT_ID = mcvi.CUSTOMER_ID
-        WHERE mcvi.CUSTOMER_ID = :customer_id
-          AND mcvi.DELETE_FLAG = 0  
-        ORDER BY 
-            mcvi.PLATE1, 
-            mcvi.PLATE2, 
-            mcmvo.DESCRIPTION,
-            mcvi.CREATE_DATE
+        SELECT  cb.BUSINESS_NAME "company_name"
+        , TO_CHAR(TRUNC(NVL(cvs.RECORD_DATE, cvs.CREATE_DATE)),'DD/MM/YYYY') "date_create"
+        , TO_CHAR(NVL(cvs.RECORD_DATE, cvs.CREATE_DATE), 'HH24:MI:SS') "time_create"
+        , vlp.PLATE_1 "plate1" 
+        , vlp.PLATE_2 "plate2"
+        , vlp.PROVINCE_TEXT "province"
+        , CASE WHEN cvs.STATUS_ACTIVE = 'APPROVED' AND cvs.DELETE_FLAG = 0 THEN 'ACTIVE' ELSE 'INACTIVE' END "status"
+        FROM CUSTOMER_SERVICE.CUST_CUSTOMER cc 
+        INNER JOIN CUSTOMER_SERVICE.CUST_BUSINESS cb ON cc.BUSINESS_ID = cb.BUSINESS_ID AND cb.DELETE_FLAG = 0
+        CROSS APPLY (
+            SELECT v.RECORD_DATE, v.CREATE_DATE, v.PLATE_ID, v.VEHICLE_TYPE, v.STATUS_ACTIVE, v.DELETE_FLAG, v.ID
+            FROM (
+                SELECT v.RECORD_DATE, v.CREATE_DATE, v.PLATE_ID, v.VEHICLE_TYPE, v.STATUS_ACTIVE, v.DELETE_FLAG, v.ID,
+                    ROW_NUMBER() OVER (PARTITION BY v.PLATE_ID ORDER BY NVL(v.RECORD_DATE, v.CREATE_DATE) DESC) AS rn
+                FROM CUSTOMER_SERVICE.CUST_VEHICLE v 
+                WHERE v.DELETE_FLAG = 0
+                AND v.CUSTOMER_ID = cc.CUSTOMER_ID
+            ) v
+            WHERE v.rn = 1
+        ) cvs
+        INNER JOIN VEHICLE_SERVICE.VEH_LIC_PLATE vlp ON cvs.PLATE_ID = vlp.PLATE_ID AND vlp.DELETE_FLAG = 0
+        LEFT JOIN MASTER_SERVICE.MAS_VEHICLE_TYPE m ON m.DELETE_FLAG = 0 AND m.CODE_VEHICLE_TYPE = cvs.VEHICLE_TYPE
+        WHERE cc.DELETE_FLAG = 0
+        AND cc.CUSTOMER_ID = :customer_id
+        ORDER BY vlp.PLATE_1, vlp.PLATE_2, vlp.PROVINCE_TEXT
     """
     cursor.execute(query, {"customer_id": customer_id})
     rows = cursor.fetchall()
@@ -140,33 +144,56 @@ def get_summary_by_customer_id_and_date(customer_id, start_date, end_date):
     cursor = conn.cursor()
 
     query = """
-        SELECT 
-            a.FULL_NAME AS COMPANY_NAME, TO_CHAR(b.TRANSACTION_DATE,'DD/MM/YYYY') AS TRAN_DATE, TO_CHAR(b.TRANSACTION_DATE,'HH24:MI:SS') AS TRAN_TIME,
-            mcmp2.NAME AS PLAZA, mcml.NAME AS LANE, b.PLATE1 , b.PLATE2, mcmvo2.DESCRIPTION AS PROVINCE, 
-            CASE 
-                WHEN a.INVOICE_TYPE = 0 THEN 'ค่าผ่านทาง' 
-                WHEN a.INVOICE_TYPE = 1 THEN 'ค่าผ่านทาง+ค่าปรับ'
-            END AS TYPE_INV,
-            b.TOTAL_AMOUNT, a.TOTAL_AMOUNT AS BILL_AMOUNT, a.INVOICE_NO, 
-            CASE 
-                WHEN a.INVOICE_CHANNEL = 'BILL_TIME' THEN 'รายครั้ง'
-                WHEN a.INVOICE_CHANNEL = 'BILL_CYCLE' THEN 'รายรอบบิล'
-            END AS INVOICE_CHANNEL, 
-            a.STATUS, TO_CHAR(a.CREATE_DATE,'DD/MM/YYYY') AS INV_DATE, TO_CHAR(a.CREATE_DATE,'HH24:MI:SS') AS INV_TIME,
-            a.RECEIPT_NO, TO_CHAR(a.PAYMENT_DATE,'DD/MM/YYYY') AS PAYMENT_DATE, TO_CHAR(a.PAYMENT_DATE,'HH24:MI:SS') AS PAYMENT_TIME,
-            a.RECEIPT_FILE_ID, a.REF_GROUP
-        FROM INVOICE_SERVICE.MF_INVOICE a 
-        LEFT JOIN INVOICE_SERVICE.MF_INVOICE_DETAIL b ON a.INVOICE_NO = b.INVOICE_NO 
-        LEFT JOIN CUSTOMER_SERVICE.MF_CUST_MASTER_PLAZA mcmp2 ON mcmp2.CODE  = b.PLAZA_CODE
-        LEFT JOIN CUSTOMER_SERVICE.MF_CUST_MASTER_LANE mcml ON mcml.CODE = b.LANE_CODE
-        LEFT JOIN CUSTOMER_SERVICE.MF_CUST_MASTER_VEHICLE_OFFICE mcmvo2 ON mcmvo2.CODE = b.PROVINCE
-        WHERE a.CUSTOMER_ID = :customer_id 
-          AND a.DELETE_FLAG = 0 
-          AND b.DELETE_FLAG = 0 
-          AND a.INVOICE_TYPE IN (0,1)
-          AND TO_CHAR(b.TRANSACTION_DATE ,'YYYY-MM-DD') >= :start_date
-          AND TO_CHAR(b.TRANSACTION_DATE ,'YYYY-MM-DD') <= :end_date
-        ORDER BY b.PLATE1, b.PLATE2, b.PROVINCE, b.TRANSACTION_DATE
+        WITH sum_invoice AS (
+        SELECT bi.ORDER_NO "order_no"
+        , sum(bi.TOLL_FARE) "bill_amount"
+        , max(bi.STATUS_PAYMENT) "status"
+        , max(bi.PAY_RECEIPT) "receipt_no"
+        , max(bi.FILE_RECEIPT_ID) "receipt_file_id"
+        FROM BILLING_SERVICE.BILL_INVOICE bi 
+        WHERE bi.DELETE_FLAG = 0 
+        AND bi.TOLL_FARE > 0
+        AND bi.STATUS_PAYMENT = 'PAYMENT_SUCCESS'
+        GROUP BY bi.ORDER_NO 
+        )
+        SELECT
+        cb.BUSINESS_NAME "company_name"
+        , TO_CHAR(TRUNC(bo.EXIT_TXN_DATE),'DD/MM/YYYY') "tran_date"                 
+        , TO_CHAR(bo.EXIT_TXN_DATE, 'HH24:MI:SS') "tran_time"
+        --, mhx.HIGHWAY_NAME "highway" 
+        , mpx.PLAZA_NAME "plaza" 
+        , mlx.LANE_NAME "lane"
+        , bo.VEHICLE_PLATE1 "plate1" 
+        --, bo.VEHICLE_PLATE2 "plate2" , bo.TOLLING_ACCOUNT_ID
+        , mpv.PROVINCE_NAME_TH  "province" 
+        , CASE bi.INVOICE_TYPE WHEN '1' THEN 'ค่าผ่านทาง' WHEN '3' THEN 'ค่าปรับ' END "type_inv"
+        , bi.TOLL_FARE  "total_amount"
+        , s."bill_amount"
+        , bi.INVOICE_NO "invoice_no" 
+        , CASE bo.PAYMENT_CONDITION WHEN 'BILL_CYCLE' THEN 'รายรอบบิล' WHEN 'BILL_TIME_AUTO' THEN 'รายครั้งชำระอัตโนมัติ' ELSE 'ชำระเองรายครั้ง' END "invoice_channel"
+        , s."status"
+        , CASE WHEN bi.INVOICE_TYPE = 1 THEN TO_CHAR(bo.CREATE_DATE,'DD/MM/YYYY') END "inv_date"
+        , CASE WHEN bi.INVOICE_TYPE = 1 THEN TO_CHAR(bo.CREATE_DATE,'HH24:MI:SS') END "inv_time" 
+        , s."receipt_no"
+        , TO_CHAR(bi.PAYMENT_DATE,'DD/MM/YYYY') "payment_date"
+        , TO_CHAR(bi.PAYMENT_DATE,'HH24:MI:SS') "payment_time"
+        , s."receipt_file_id"
+        , cv.VEHICLE_ID "ref_group"
+        FROM BILLING_SERVICE.BILL_ORDER bo 
+        INNER JOIN BILLING_SERVICE.BILL_INVOICE bi ON bo.ORDER_NO = bi.ORDER_NO AND bi.DELETE_FLAG = 0
+        INNER JOIN sum_invoice s ON bo.ORDER_NO = s."order_no" 
+        INNER JOIN CUSTOMER_SERVICE.CUST_CUSTOMER cc ON bo.CUSTOMER_ID = cc.CUSTOMER_ID AND cc.DELETE_FLAG = 0
+        INNER JOIN CUSTOMER_SERVICE.CUST_VEHICLE cv ON cv.CUSTOMER_ID = bo.CUSTOMER_ID AND cv.ACCOUNT_ID = bo.TOLLING_ACCOUNT_ID
+        INNER JOIN MASTER_SERVICE.MAS_HIGHWAY mhx ON bo.EXIT_HIGHWAY_ID = mhx.HIGHWAY_ID AND mhx.DELETE_FLAG = 0
+        INNER JOIN MASTER_SERVICE.MAS_PLAZA mpx ON bo.EXIT_PLAZA_ID = mpx.PLAZA_ID AND mpx.DELETE_FLAG = 0
+        INNER JOIN MASTER_SERVICE.MAS_LANE mlx ON bo.EXIT_LANE_ID = mlx.LANE_ID AND mlx.DELETE_FLAG = 0
+        LEFT JOIN MASTER_SERVICE.MAS_ADDR_PROVINCE  mpv ON bo.VEHICLE_PROVINCE_CODE = mpv.PROVINCE_CODE AND mpv.DELETE_FLAG = 0
+        LEFT JOIN CUSTOMER_SERVICE.CUST_BUSINESS cb ON cc.BUSINESS_ID = cb.BUSINESS_ID AND cb.DELETE_FLAG = 0
+        WHERE bo.DELETE_FLAG = 0 
+        AND bo.CUSTOMER_ID = :customer_id 
+        AND TO_CHAR(bo.EXIT_TXN_DATE, 'YYYY-MM-DD') >= :start_date
+        AND TO_CHAR(bo.EXIT_TXN_DATE,'YYYY-MM-DD') <= :end_date
+        ORDER BY cv.VEHICLE_ID, 3, 4
     """
     cursor.execute(query, {
         "customer_id": customer_id,
