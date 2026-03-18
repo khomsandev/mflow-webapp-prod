@@ -153,7 +153,7 @@ def get_summary_by_customer_id_and_date(customer_id, start_date, end_date):
         FROM BILLING_SERVICE.BILL_INVOICE bi 
         WHERE bi.DELETE_FLAG = 0 
         AND bi.TOLL_FARE > 0
-        AND bi.STATUS_PAYMENT = 'PAYMENT_SUCCESS'
+        --AND bi.STATUS_PAYMENT = 'PAYMENT_SUCCESS'
         GROUP BY bi.ORDER_NO 
         )
         SELECT
@@ -164,7 +164,8 @@ def get_summary_by_customer_id_and_date(customer_id, start_date, end_date):
         , mpx.PLAZA_NAME "plaza" 
         , mlx.LANE_NAME "lane"
         , bo.VEHICLE_PLATE1 "plate1" 
-        --, bo.VEHICLE_PLATE2 "plate2" , bo.TOLLING_ACCOUNT_ID
+        , bo.VEHICLE_PLATE2 "plate2"
+        --,bo.TOLLING_ACCOUNT_ID
         , mpv.PROVINCE_NAME_TH  "province" 
         , CASE bi.INVOICE_TYPE WHEN '1' THEN 'ค่าผ่านทาง' WHEN '3' THEN 'ค่าปรับ' END "type_inv"
         , bi.TOLL_FARE  "total_amount"
@@ -205,7 +206,7 @@ def get_summary_by_customer_id_and_date(customer_id, start_date, end_date):
     return [dict(zip(columns, row)) for row in rows]
 
 # ✅ ฟังก์ชันค้นหา Invoice Member
-def search_member_invoices(plate1, plate2, province, invoice_no, customer_id, status, start_date, end_date):
+def search_member_invoices(plate1, plate2, province, invoice_no, customer_id, start_date, end_date):
     if not start_date or not end_date:
         raise ValueError("กรุณาระบุ start_date และ end_date")
 
@@ -213,17 +214,13 @@ def search_member_invoices(plate1, plate2, province, invoice_no, customer_id, st
     cursor = conn.cursor()
 
     query = """
-		SELECT a.E_BILL_FILE_ID, b.TRANSACTION_DATE, a.INVOICE_NO, a.INVOICE_NO_REF,
-               a.STATUS, a.INVOICE_TYPE, b.FEE_AMOUNT, a.COLLECTION_AMOUNT, 
-               a.PLATE1 || ' ' || a. PLATE2 AS LICENSE, PRV.DESCRIPTION AS PROVINCE,
-               a.DISCOUNT, a.TOTAL_AMOUNT, a.CUSTOMER_ID
-        FROM INVOICE_SERVICE.MF_INVOICE a
-        LEFT JOIN INVOICE_SERVICE.MF_INVOICE_DETAIL b ON a.INVOICE_NO = b.INVOICE_NO
-        LEFT JOIN INVOICE_SERVICE.MF_INVOICE_MASTER_V_OFFICE PRV ON PRV.code = b.PROVINCE
-        WHERE a.DELETE_FLAG = 0
-          AND a.FEE_AMOUNT > 0
-          AND a.INVOICE_TYPE != '3'
-          AND TO_CHAR(b.TRANSACTION_DATE, 'YYYY-MM-DD') BETWEEN :start_date AND :end_date
+        SELECT bo.CUSTOMER_ID ,bo.VEHICLE_PLATE1, bo.VEHICLE_PLATE2, map2.PROVINCE_NAME_TH ,bo.ENTRY_TXN_DATE, 
+        mp.PLAZA_DESC ,bi. DUE_DATE, bi.TOLL_FARE ,bi.ORDER_NO, bi.INVOICE_NO 
+        FROM BILLING_SERVICE.BILL_ORDER bo 
+        JOIN BILLING_SERVICE.BILL_INVOICE bi ON bo.ORDER_NO = bi.ORDER_NO 
+        JOIN MASTER_SERVICE.MAS_ADDR_PROVINCE map2 ON map2.PROVINCE_CODE = bo.VEHICLE_PROVINCE_CODE 
+        JOIN MASTER_SERVICE.MAS_PLAZA mp ON mp.PLAZA_ID = bo.ENTRY_PLAZA_ID 
+        WHERE bi.DELETE_FLAG = '0' AND TO_CHAR(bo.EXIT_TXN_DATE, 'YYYY-MM-DD') BETWEEN :start_date AND :end_date
     """
     params = {
         "start_date": start_date.strip(),
@@ -231,23 +228,23 @@ def search_member_invoices(plate1, plate2, province, invoice_no, customer_id, st
     }
 
     if plate1:
-        query += " AND a.PLATE1 = :plate1"
+        query += " bo.VEHICLE_PLATE1 = :plate1"
         params["plate1"] = plate1.strip()
     if plate2:
-        query += " AND a.PLATE2 = :plate2"
+        query += " AND bo.VEHICLE_PLATE2 = :plate2"
         params["plate2"] = plate2.strip()
     if province:
-        query += " AND a.PROVINCE = :province"
+        query += " bo.VEHICLE_PROVINCE_CODE = :province"
         params["province"] = province.strip()
     if invoice_no:
-        query += " AND a.INVOICE_NO = :invoice_no"
+        query += " AND bi.INVOICE_NO = :invoice_no"
         params["invoice_no"] = invoice_no.strip()
     if customer_id:
-        query += " AND a.CUSTOMER_ID = :customer_id"
+        query += " AND bo.CUSTOMER_ID = :customer_id"
         params["customer_id"] = customer_id.strip()
-    if status:
-        query += " AND a.STATUS = :status"
-        params["status"] = status.strip()
+    # if status:
+    #     query += " AND a.STATUS = :status"
+    #     params["status"] = status.strip()
 
     query += " ORDER BY b.TRANSACTION_DATE DESC"
 

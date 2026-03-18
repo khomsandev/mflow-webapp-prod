@@ -47,7 +47,7 @@ export default function InvoiceSearchMemberPage() {
     if (province) params.append("province", province);
     if (invoiceNo) params.append("invoice_no", invoiceNo);
     if (customerID) params.append("customer_id", customerID);
-    if (status) params.append("status", status);
+    // if (status) params.append("status", status);
     if (startDate) params.append("start_date", startDate);
     if (endDate) params.append("end_date", endDate);
 
