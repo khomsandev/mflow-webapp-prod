@@ -34,12 +34,12 @@ export default function RefCheckerPage() {
 
       <div className="mt-4">
         <label className="block text-sm font-semibold text-gray-700 mb-1">
-          Ref Group ID
+          PAY_REF_NO
         </label>
         <input
           type="text"
           className="w-full p-2 border rounded focus:outline-none focus:ring focus:ring-blue-300"
-          placeholder="ขึ้นต้นด้วย 05 หรือ 04"
+          placeholder="PAY_REF_NO ที่ต้องการตรวจสอบ"
           value={ref}
           onChange={(e) => setRef(e.target.value)}
         />
@@ -47,7 +47,7 @@ export default function RefCheckerPage() {
 
       <div className="mt-4">
         <label className="block text-sm font-semibold text-gray-700 mb-1">
-          วันที่ในสลิป
+          PAYMENT_DATE
         </label>
         <input
           type="date"
