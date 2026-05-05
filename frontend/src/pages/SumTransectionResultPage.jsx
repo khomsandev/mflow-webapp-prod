@@ -20,8 +20,11 @@ export default function SumTransectionResultPage() {
   const customerId = searchParams.get("customer_id");
   const startDate = searchParams.get("start_date");
   const endDate = searchParams.get("end_date");
-  const [companyNameForDownload, setCompanyNameForDownload] = useState(''); 
+  const dateType = searchParams.get("date_type") || "EXIT";
+  const dateTypeLabel = dateType === "PAYMENT" ? "วันที่ชำระเงิน" : "ช่วงเวลาผ่านทาง";
 
+  const [companyNameForDownload, setCompanyNameForDownload] = useState(''); 
+  
   const [result, setResult] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -46,7 +49,7 @@ export default function SumTransectionResultPage() {
     const fetchSummary = async () => {
       try {
         const res = await fetch(
-          `${API_BASE_URL}/summary-tran?customer_id=${customerId}&start_date=${startDate}&end_date=${endDate}`,
+          `${API_BASE_URL}/summary-tran?customer_id=${customerId}&start_date=${startDate}&end_date=${endDate}&date_type=${dateType}`,
           {
             headers: { "x-api-key": API_KEY },
           }
@@ -72,7 +75,7 @@ export default function SumTransectionResultPage() {
     };
 
     if (customerId && startDate && endDate) fetchSummary();
-  }, [customerId, startDate, endDate]);
+  }, [customerId, startDate, endDate, dateType]);
 
   // ──────────────────────── Export to Excel ─────────────────────────
   const exportToExcel = async () => {
@@ -120,7 +123,7 @@ export default function SumTransectionResultPage() {
       new Blob([buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }),
-      `รายการผ่านทาง_${finalCompanyName}_${startDate}_to_${endDate}.xlsx`
+      `${dateTypeLabel}_${finalCompanyName}_${startDate}_to_${endDate}.xlsx`
     );
   };
 
@@ -129,17 +132,16 @@ export default function SumTransectionResultPage() {
     <div className="max-w-full mx-auto mt-10 p-4">
       {/* หัวข้อ */}
       <h2 className="text-3xl font-semibold mb-4">
-        รายการผ่านทาง
         {result.length > 0 && result[0].company_name && (
-          <> : {result[0].company_name}</>
+          <> {result[0].company_name}</>
         )}
       </h2>
 
       {/* ช่วงวันที่ */}
       {startDate && endDate && (
-        <p className="text-black mb-4 text-xl">
-          ระหว่างวันที่ {formatDateToThai(startDate)} ถึง {formatDateToThai(endDate)}
-        </p>
+      <p className="text-black mb-4 text-xl">
+        {dateTypeLabel} : {formatDateToThai(startDate)} ถึง {formatDateToThai(endDate)}
+      </p>
       )}
 
       {/* ปุ่ม action */}

@@ -23,6 +23,7 @@ from db import fetch_tran_details
 from db import search_car
 from db import search_images_register
 from db import get_pg_connection
+from db import get_transection_search
 
 from dotenv import load_dotenv
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "../.env"))
@@ -288,9 +289,19 @@ def car_balance(customer_id: Optional[str] = Query(None)):
 
 
 @app.get("/summary-tran")
-def get_summary(customer_id: str, start_date: str, end_date: str):
+def get_summary(
+    customer_id: str,
+    start_date: str,
+    end_date: str,
+    date_type: Optional[str] = "EXIT"
+):
     try:
-        result = get_summary_by_customer_id_and_date(customer_id.strip(), start_date, end_date)
+        result = get_summary_by_customer_id_and_date(
+            customer_id.strip(),
+            start_date,
+            end_date,
+            date_type
+        )
         return {"data": result}
     except Exception as e:
         print("❌ Summary API Error:", e)
@@ -392,6 +403,25 @@ def search_receipt(
         print("❌ Invoice Search API Error:", e)
         return {"error": str(e)}
     
+@app.get("/search-transection")
+def search_transection(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    plate1: Optional[str] = None,
+    plate2: Optional[str] = None,
+    province: Optional[str] = None,
+    status: Optional[str] = None,
+):
+    try:
+        result = get_transection_search(
+            start_date, end_date, plate1, plate2, province, status
+        )
+        return {"data": result}
+
+    except Exception as e:
+        print("❌ Tran Search API Error:", e)
+        return {"error": str(e)}
+
 
 @app.get("/search-tran")
 def search_tran(

@@ -93,7 +93,7 @@ export default function Sidebar() {
           {!collapsed && "แดชบอร์ด"}
         </NavLink>
 
-        {/* ตรวจสอบรายการผ่านทาง */}
+        {/* ตรวจสอบรายการผ่านทาง
         <div>
           <button
             onClick={() => setOpenTran(!OpenTran)}
@@ -134,9 +134,22 @@ export default function Sidebar() {
               </NavLink>
             </div>
           )}
-        </div>
+        </div> */}
 
-        {/* ตรวจสอบประวัติการชำระเงิน */}
+        {/* ค้นหาประวัติการผ่านทาง */}
+        <NavLink
+          to="/transection-search"
+          className={({ isActive }) =>
+            `flex items-center gap-2 px-3 py-2 rounded ${
+              isActive ? "bg-blue-600 text-white" : "text-gray-700 hover:bg-blue-100"
+            }`
+          }
+        >
+          <ArrowLeftRight className="w-4 h-4" />
+          {!collapsed && "ค้นหาประวัติการผ่านทาง"}
+        </NavLink>
+
+        {/* ตรวจสอบประวัติการชำระเงิน
         <NavLink
           to="/reconcile-search"
           className={({ isActive }) =>
@@ -147,7 +160,7 @@ export default function Sidebar() {
         >
           <HandCoins className="w-4 h-4" />
           {!collapsed && "ตรวจสอบประวัติการชำระเงิน"}
-        </NavLink>
+        </NavLink> */}
 
         {/* ตรวจสอบสลิปการชำระเงิน */}
         <NavLink
@@ -264,7 +277,7 @@ export default function Sidebar() {
         </div>
 
         {/* Transection Detail */}
-        <NavLink
+        {/* <NavLink
           to="/tran-detail"
           className={({ isActive }) =>
             `flex items-center gap-2 px-3 py-2 rounded ${
@@ -274,10 +287,10 @@ export default function Sidebar() {
         >
           <ArrowLeftRight className="w-4 h-4" />
           {!collapsed && "ค้นหา Transection Detail"}
-        </NavLink>
+        </NavLink> */}
 
         {/* ค้นหารูปภาพการลงทะเบียน */}
-        <NavLink
+        {/* <NavLink
           to="/search-img-regis"
           className={({ isActive }) =>
             `flex items-center gap-2 px-3 py-2 rounded ${
@@ -287,7 +300,7 @@ export default function Sidebar() {
         >
           <Camera className="w-4 h-4" />
           {!collapsed && "ค้นหารูปภาพการลงทะเบียน"}
-        </NavLink>
+        </NavLink> */}
 
         {/* ค้นหา ErrorCode */}
         <NavLink

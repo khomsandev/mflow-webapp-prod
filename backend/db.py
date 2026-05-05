@@ -3,6 +3,7 @@ import os
 import oracledb
 import psycopg2
 from dotenv import load_dotenv
+from streamlit import status
 
 
 from reconcile_queries import CHANNEL_SQL_MAP
@@ -100,70 +101,115 @@ def get_car_balance_by_customer_id(customer_id):
     return [dict(zip(columns, row)) for row in rows]
 
 # ✅ ฟังก์ชันค้นหา SumTransection
-def get_summary_by_customer_id_and_date(customer_id, start_date, end_date):
+def get_summary_by_customer_id_and_date(customer_id, start_date, end_date, date_type="EXIT"):
+    # --- validation ---
+    if not customer_id:
+        raise ValueError("customer_id is required")
+
+    if start_date > end_date:
+        raise ValueError("Invalid date range")
+
     conn = get_connection()
     cursor = conn.cursor()
 
-    query = """
+    # --- dynamic date condition ---
+    if date_type == "PAYMENT":
+        date_condition = """
+        AND bi.PAYMENT_DATE >= TO_DATE(:start_date, 'YYYY-MM-DD')
+        AND bi.PAYMENT_DATE < TO_DATE(:end_date, 'YYYY-MM-DD') +1
+        """
+    else:  # default = EXIT
+        date_condition = """
+        AND bo.EXIT_TXN_DATE >= TO_DATE(:start_date, 'YYYY-MM-DD')
+        AND bo.EXIT_TXN_DATE < TO_DATE(:end_date, 'YYYY-MM-DD') +1
+        """
+
+    # --- main query ---
+    query = f"""
         WITH sum_invoice AS (
-        SELECT bi.ORDER_NO "order_no"
-        , sum(bi.TOLL_FARE) "bill_amount"
-        , max(bi.STATUS_PAYMENT) "status"
-        , max(bi.PAY_RECEIPT) "receipt_no"
-        , max(bi.FILE_RECEIPT_ID) "receipt_file_id"
-        FROM BILLING_SERVICE.BILL_INVOICE bi 
-        WHERE bi.DELETE_FLAG = 0 
-        AND bi.TOLL_FARE > 0
-        --AND bi.STATUS_PAYMENT = 'PAYMENT_SUCCESS'
-        GROUP BY bi.ORDER_NO 
+            SELECT 
+                bi.ORDER_NO "order_no",
+                SUM(bi.TOLL_FARE) "bill_amount",
+                MAX(bi.STATUS_PAYMENT) "status",
+                MAX(bi.PAY_RECEIPT) "receipt_no",
+                MAX(bi.FILE_RECEIPT_ID) "receipt_file_id"
+            FROM BILLING_SERVICE.BILL_INVOICE bi 
+            WHERE bi.DELETE_FLAG = 0 
+              AND bi.TOLL_FARE > 0
+            GROUP BY bi.ORDER_NO 
         )
         SELECT
-        cb.BUSINESS_NAME "company_name"
-        , TO_CHAR(TRUNC(bo.EXIT_TXN_DATE),'DD/MM/YYYY') "tran_date"                 
-        , TO_CHAR(bo.EXIT_TXN_DATE, 'HH24:MI:SS') "tran_time"
-        --, mhx.HIGHWAY_NAME "highway" 
-        , mpx.PLAZA_NAME "plaza" 
-        , mlx.LANE_NAME "lane"
-        , bo.VEHICLE_PLATE1 "plate1" 
-        , bo.VEHICLE_PLATE2 "plate2"
-        --,bo.TOLLING_ACCOUNT_ID
-        , mpv.PROVINCE_NAME_TH  "province" 
-        , CASE bi.INVOICE_TYPE WHEN '1' THEN 'ค่าผ่านทาง' WHEN '3' THEN 'ค่าปรับ' END "type_inv"
-        , bi.TOLL_FARE  "total_amount"
-        , s."bill_amount"
-        , bi.INVOICE_NO "invoice_no" 
-        , CASE bo.PAYMENT_CONDITION WHEN 'BILL_CYCLE' THEN 'รายรอบบิล' WHEN 'BILL_TIME_AUTO' THEN 'รายครั้งชำระอัตโนมัติ' ELSE 'ชำระเองรายครั้ง' END "invoice_channel"
-        , s."status"
-        , CASE WHEN bi.INVOICE_TYPE = 1 THEN TO_CHAR(bo.CREATE_DATE,'DD/MM/YYYY') END "inv_date"
-        , CASE WHEN bi.INVOICE_TYPE = 1 THEN TO_CHAR(bo.CREATE_DATE,'HH24:MI:SS') END "inv_time" 
-        , s."receipt_no"
-        , TO_CHAR(bi.PAYMENT_DATE,'DD/MM/YYYY') "payment_date"
-        , TO_CHAR(bi.PAYMENT_DATE,'HH24:MI:SS') "payment_time"
-        , s."receipt_file_id"
-        , cv.VEHICLE_ID "ref_group"
+            cb.BUSINESS_NAME "company_name",
+            TO_CHAR(TRUNC(bo.EXIT_TXN_DATE),'DD/MM/YYYY') "tran_date",
+            TO_CHAR(bo.EXIT_TXN_DATE, 'HH24:MI:SS') "tran_time",
+            mpx.PLAZA_NAME "plaza",
+            mlx.LANE_NAME "lane",
+            bo.VEHICLE_PLATE1 "plate1",
+            bo.VEHICLE_PLATE2 "plate2",
+            mpv.PROVINCE_NAME_TH "province",
+            CASE bi.INVOICE_TYPE 
+                WHEN '1' THEN 'ค่าผ่านทาง' 
+                WHEN '3' THEN 'ค่าปรับ' 
+            END "type_inv",
+            bi.TOLL_FARE "total_amount",
+            s."bill_amount",
+            bi.INVOICE_NO "invoice_no",
+            CASE 
+                WHEN bo.PAYMENT_CONDITION = 'BILL_CYCLE' THEN 'รายรอบบิล'
+                WHEN bo.PAYMENT_CONDITION = 'BILL_TIME_AUTO' THEN 'รายครั้งชำระอัตโนมัติ'
+                ELSE 'ชำระเองรายครั้ง'
+            END "invoice_channel",
+            s."status",
+            CASE 
+                WHEN bi.INVOICE_TYPE = 1 THEN TO_CHAR(bo.CREATE_DATE,'DD/MM/YYYY') 
+            END "inv_date",
+            CASE 
+                WHEN bi.INVOICE_TYPE = 1 THEN TO_CHAR(bo.CREATE_DATE,'HH24:MI:SS') 
+            END "inv_time",
+            s."receipt_no",
+            TO_CHAR(bi.PAYMENT_DATE,'DD/MM/YYYY') "payment_date",
+            TO_CHAR(bi.PAYMENT_DATE,'HH24:MI:SS') "payment_time",
+            s."receipt_file_id",
+            cv.VEHICLE_ID "ref_group"
         FROM BILLING_SERVICE.BILL_ORDER bo 
-        INNER JOIN BILLING_SERVICE.BILL_INVOICE bi ON bo.ORDER_NO = bi.ORDER_NO AND bi.DELETE_FLAG = 0
-        INNER JOIN sum_invoice s ON bo.ORDER_NO = s."order_no" 
-        INNER JOIN CUSTOMER_SERVICE.CUST_CUSTOMER cc ON bo.CUSTOMER_ID = cc.CUSTOMER_ID AND cc.DELETE_FLAG = 0
-        INNER JOIN CUSTOMER_SERVICE.CUST_VEHICLE cv ON cv.CUSTOMER_ID = bo.CUSTOMER_ID AND cv.ACCOUNT_ID = bo.TOLLING_ACCOUNT_ID
-        INNER JOIN MASTER_SERVICE.MAS_HIGHWAY mhx ON bo.EXIT_HIGHWAY_ID = mhx.HIGHWAY_ID AND mhx.DELETE_FLAG = 0
-        INNER JOIN MASTER_SERVICE.MAS_PLAZA mpx ON bo.EXIT_PLAZA_ID = mpx.PLAZA_ID AND mpx.DELETE_FLAG = 0
-        INNER JOIN MASTER_SERVICE.MAS_LANE mlx ON bo.EXIT_LANE_ID = mlx.LANE_ID AND mlx.DELETE_FLAG = 0
-        LEFT JOIN MASTER_SERVICE.MAS_ADDR_PROVINCE  mpv ON bo.VEHICLE_PROVINCE_CODE = mpv.PROVINCE_CODE AND mpv.DELETE_FLAG = 0
-        LEFT JOIN CUSTOMER_SERVICE.CUST_BUSINESS cb ON cc.BUSINESS_ID = cb.BUSINESS_ID AND cb.DELETE_FLAG = 0
+        INNER JOIN BILLING_SERVICE.BILL_INVOICE bi 
+            ON bo.ORDER_NO = bi.ORDER_NO AND bi.DELETE_FLAG = 0
+        INNER JOIN sum_invoice s 
+            ON bo.ORDER_NO = s."order_no"
+        INNER JOIN CUSTOMER_SERVICE.CUST_CUSTOMER cc 
+            ON bo.CUSTOMER_ID = cc.CUSTOMER_ID AND cc.DELETE_FLAG = 0
+        INNER JOIN CUSTOMER_SERVICE.CUST_VEHICLE cv 
+            ON cv.CUSTOMER_ID = bo.CUSTOMER_ID 
+           AND cv.ACCOUNT_ID = bo.TOLLING_ACCOUNT_ID
+        INNER JOIN MASTER_SERVICE.MAS_HIGHWAY mhx 
+            ON bo.EXIT_HIGHWAY_ID = mhx.HIGHWAY_ID AND mhx.DELETE_FLAG = 0
+        INNER JOIN MASTER_SERVICE.MAS_PLAZA mpx 
+            ON bo.EXIT_PLAZA_ID = mpx.PLAZA_ID AND mpx.DELETE_FLAG = 0
+        INNER JOIN MASTER_SERVICE.MAS_LANE mlx 
+            ON bo.EXIT_LANE_ID = mlx.LANE_ID AND mlx.DELETE_FLAG = 0
+        LEFT JOIN MASTER_SERVICE.MAS_ADDR_PROVINCE mpv 
+            ON bo.VEHICLE_PROVINCE_CODE = mpv.PROVINCE_CODE AND mpv.DELETE_FLAG = 0
+        LEFT JOIN CUSTOMER_SERVICE.CUST_BUSINESS cb 
+            ON cc.BUSINESS_ID = cb.BUSINESS_ID AND cb.DELETE_FLAG = 0
         WHERE bo.DELETE_FLAG = 0 
-        AND bo.CUSTOMER_ID = :customer_id 
-        AND TO_CHAR(bo.EXIT_TXN_DATE, 'YYYY-MM-DD') >= :start_date
-        AND TO_CHAR(bo.EXIT_TXN_DATE,'YYYY-MM-DD') <= :end_date
+          AND bo.CUSTOMER_ID = :customer_id
+          {date_condition}
         ORDER BY cv.VEHICLE_ID, 3, 4
     """
+
+    # --- execute ---
     cursor.execute(query, {
         "customer_id": customer_id,
         "start_date": start_date,
         "end_date": end_date
     })
+
     rows = cursor.fetchall()
     columns = [col[0].lower() for col in cursor.description]
+
+    cursor.close()
+    conn.close()
+
     return [dict(zip(columns, row)) for row in rows]
 
 # ✅ ฟังก์ชันค้นหา Invoice Member
@@ -354,6 +400,82 @@ def search_nonmember_receipt(plate1, plate2, province, invoice_no, start_date, e
     rows = cursor.fetchall()
     columns = [col[0].lower() for col in cursor.description]
     return [dict(zip(columns, row)) for row in rows]
+
+# ✅ ฟังก์ชันค้นหาประวัติการผ่านทาง
+def get_transection_search(start_date, end_date, plate1, plate2, province, status):
+    if not start_date or not end_date:
+        raise ValueError("กรุณาระบุ start_date และ end_date")
+    
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    base_query = """
+        SELECT 
+            bo.TRANSACTION_ID,
+            TO_CHAR(bo.EXIT_TXN_DATE,'DD-MM-YYYY') AS TRANS_DATE,
+            TO_CHAR(bo.EXIT_TXN_DATE,'HH24:MI:SS') AS TRANS_TIME,
+            bo.VEHICLE_PLATE1 || ' ' || bo.VEHICLE_PLATE2 AS LICESNE, map2.PROVINCE_NAME_TH AS PROVINCE,
+            SUM(bi.TOLL_FARE) AS TOTAL_AMOUNT,
+            mh.HQ_DESC AS HQ_NAME,
+            mp.PLAZA_DESC AS PLAZA_NAME,
+            MAX(bi.INVOICE_NO) AS INVOICE_NO,
+            MAX(bi.STATUS_PAYMENT) AS STATUS_PAYMENT,
+            MAX(ttd.EXIT_VEHICLE_BODY_PIC_DATA) AS BODY_PATH_PIC,
+            MAX(ttd.EXIT_VEHICLE_PLATE_PIC_DATA) AS PLATE_PATH_PIC
+        FROM BILLING_SERVICE.BILL_ORDER bo 
+        JOIN BILLING_SERVICE.BILL_INVOICE bi 
+            ON bo.ORDER_NO = bi.ORDER_NO 
+        LEFT JOIN TXN_SERVICE.TXN_TRANSACTION_DETAIL ttd 
+            ON bo.TRANSACTION_ID = ttd.TRANSACTION_ID
+        JOIN MASTER_SERVICE.MAS_ADDR_PROVINCE map2 
+            ON map2.PROVINCE_CODE = bo.VEHICLE_PROVINCE_CODE 
+        JOIN MASTER_SERVICE.MAS_PLAZA mp 
+            ON mp.PLAZA_ID = bo.ENTRY_PLAZA_ID 
+        JOIN MASTER_SERVICE.MAS_HQ mh 
+            ON mh.HQ_ID = bo.EXIT_HQ_ID 
+        WHERE bo.VEHICLE_PLATE1 = :plate1 
+          AND bo.VEHICLE_PLATE2 = :plate2 
+          AND bo.VEHICLE_PROVINCE_CODE = :province
+          AND bi.DELETE_FLAG = '0'
+          AND TRUNC(bo.EXIT_TXN_DATE) BETWEEN TO_DATE(:start_date,'YYYY-MM-DD') 
+                                          AND TO_DATE(:end_date,'YYYY-MM-DD')
+    """
+
+    params = {
+        "plate1": plate1,
+        "plate2": plate2,
+        "province": province,
+        "start_date": start_date,
+        "end_date": end_date,
+    }
+
+    if status:
+        base_query += " AND bi.STATUS_PAYMENT = :status"
+        params["status"] = status
+
+    base_query += """ 
+        GROUP BY 
+            bo.TRANSACTION_ID,
+            bo.VEHICLE_PLATE1,
+            bo.VEHICLE_PLATE2,
+            map2.PROVINCE_NAME_TH,
+            bo.EXIT_TXN_DATE,
+            mh.HQ_DESC,
+            mp.PLAZA_DESC,
+            ttd.EXIT_VEHICLE_OVERALL_PIC_DATA,
+            ttd.EXIT_VEHICLE_PLATE_PIC_DATA
+        ORDER BY bo.EXIT_TXN_DATE DESC
+    """
+
+    cursor.execute(base_query, params)
+    columns = [col[0].lower() for col in cursor.description]
+    rows = cursor.fetchall()
+    results = [dict(zip(columns, row)) for row in rows]
+
+    cursor.close()
+    conn.close()
+    return results
+
 
 # ✅ ฟังก์ชันตรวจสอบรายการผ่านทาง Member
 def get_tran_member(start_date, end_date, plate1, plate2, province, status, plaza):

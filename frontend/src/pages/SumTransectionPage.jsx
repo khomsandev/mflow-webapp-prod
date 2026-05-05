@@ -9,14 +9,24 @@ export default function SumTransectionPage() {
   const [customerId, setCustomerId] = useState("");
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
+  const [dateType, setDateType] = useState("EXIT");
 
   const handleSearch = () => {
     if (!customerId.trim() || !startDate || !endDate) {
       alert("กรุณากรอก Customer ID และระบุวันที่ให้ครบถ้วน");
       return;
     }
+
+    if (startDate > endDate) {
+      alert("ช่วงวันที่ไม่ถูกต้อง");
+      return;
+    }
+
     navigate(
-      `/sum-transection-result?customer_id=${customerId}&start_date=${startDate}&end_date=${endDate}`
+      `/sum-transection-result?customer_id=${customerId}` +
+      `&start_date=${startDate}` +
+      `&end_date=${endDate}` +
+      `&date_type=${dateType}`
     );
   };
 
@@ -37,6 +47,19 @@ export default function SumTransectionPage() {
         value={customerId}
         onChange={(e) => setCustomerId(e.target.value)}
       />
+
+      <label className="block text-sm font-semibold text-gray-700 mb-1">
+        ประเภทวันที่
+      </label>
+      <select
+        value={dateType}
+        onChange={(e) => setDateType(e.target.value)}
+        className="w-full border p-2 rounded mb-4"
+      >
+        <option value="EXIT">ช่วงเวลาผ่านทาง</option>
+        <option value="PAYMENT">วันที่ชำระเงิน</option>
+      </select>
+
 
       <label className="block text-sm font-semibold text-gray-700 mb-1">
         วันที่เริ่มต้น
