@@ -3,7 +3,6 @@ import os
 import oracledb
 import psycopg2
 from dotenv import load_dotenv
-from streamlit import status
 
 
 from reconcile_queries import CHANNEL_SQL_MAP
