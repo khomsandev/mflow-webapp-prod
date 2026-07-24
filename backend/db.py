@@ -177,7 +177,7 @@ def get_summary_by_customer_id_and_date(customer_id, start_date, end_date, date_
             ON bo.ORDER_NO = s."order_no"
         INNER JOIN CUSTOMER_SERVICE.CUST_CUSTOMER cc 
             ON bo.CUSTOMER_ID = cc.CUSTOMER_ID AND cc.DELETE_FLAG = 0
-        INNER JOIN CUSTOMER_SERVICE.CUST_VEHICLE cv 
+        LEFT JOIN CUSTOMER_SERVICE.CUST_VEHICLE cv 
             ON cv.CUSTOMER_ID = bo.CUSTOMER_ID 
            AND cv.ACCOUNT_ID = bo.TOLLING_ACCOUNT_ID
         INNER JOIN MASTER_SERVICE.MAS_HIGHWAY mhx 
@@ -191,6 +191,7 @@ def get_summary_by_customer_id_and_date(customer_id, start_date, end_date, date_
         LEFT JOIN CUSTOMER_SERVICE.CUST_BUSINESS cb 
             ON cc.BUSINESS_ID = cb.BUSINESS_ID AND cb.DELETE_FLAG = 0
         WHERE bo.DELETE_FLAG = 0 
+            --AND bi.PAY_REF_NO IN ('326060100000023415','326053000000012738')
           AND bo.CUSTOMER_ID = :customer_id
           {date_condition}
         ORDER BY cv.VEHICLE_ID, 3, 4
